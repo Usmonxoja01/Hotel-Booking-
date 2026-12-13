@@ -1,0 +1,15 @@
+# Design notes
+
+# P03 design notes
+**Step 1 — why design first.** Drawing is cheaper than coding: a wrong box costs a minute, a wrong class costs a week. The diagram is where the team agrees *before* the code exists.
+**Step 8 — what went wrong in the race.** Two requests both checked "is R7 free?" before either saved. Both got *Accepted*; the same room was sold twice. The check and the save are two steps (`interleaving.md`). `python main.py --race` is the in-process version of it.
+
+# P04 design notes
+**What refactoring is.** Changing structure without changing behaviour; the 8–9 behaviour tests are the proof.
+**What our code breaks (SOLID).** Before: `BookingService` created `ReservationStore` and `EmailSender` itself → breaks *Dependency Inversion* (depends on concrete classes), *Open/Closed* (SMS means editing `Reserve`), *Single Responsibility* (rules + storage choice + email).
+**After.** `BookingService(catalog, store, notifier)` depends on interfaces; `SmsSender` + `MultiSender` added without touching it (S5). Rule R6 added (`test_8`).
+**Proof.** Same tests, same demo (nine lines), same race.
+
+# P05 design notes
+Four contexts, their words, rule owners and what crosses each border: `contexts.md`. Six measurable scenarios: `quality-scenarios.md`.
+

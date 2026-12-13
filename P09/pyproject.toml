@@ -1,0 +1,8 @@
+[project]
+name = "hotel-booking"
+version = "1.0.0"
+description = "Hotel booking app, built step by step (P03-P12c)"
+requires-python = ">=3.10"
+dependencies = ["flask>=3.0", "psycopg[binary]>=3.1", "redis>=5.0"]
+
+# The three border checks live in test_contracts.py (python -m unittest test_contracts).

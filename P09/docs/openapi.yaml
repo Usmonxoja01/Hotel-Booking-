@@ -1,0 +1,118 @@
+openapi: 3.0.3
+info:
+  title: Hotel booking API
+  version: "1.0"
+  description: Search free rooms, book, cancel and view reservations. One room, one night, at most one guest.
+servers:
+  - url: http://localhost:5080
+paths:
+  /rooms/available:
+    get:
+      summary: Search free rooms
+      parameters:
+        - {name: checkIn, in: query, required: true, schema: {type: string, format: date}}
+        - {name: checkOut, in: query, required: true, schema: {type: string, format: date}}
+        - {name: limit, in: query, schema: {type: integer, default: 50, maximum: 200}}
+        - {name: after, in: query, description: "Room id; return rooms after it (paging)", schema: {type: string}}
+      responses:
+        "200":
+          description: Free rooms
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rooms: {type: array, items: {$ref: "#/components/schemas/Room"}}
+                  next: {type: string, nullable: true}
+        "400": {$ref: "#/components/responses/Error"}
+  /reservations:
+    post:
+      summary: Book a room (a deposit of 120 EUR a night is taken when deposits are on)
+      parameters:
+        - {name: Idempotency-Key, in: header, required: false, description: "Same key + same body = same answer. Same key + different body = 422.", schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/BookingRequest"}
+      responses:
+        "201":
+          description: Booked (or the first answer repeated for a retry; header Idempotent-Replayed)
+          headers: {Location: {schema: {type: string}}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/BookingAccepted"}
+        "400": {$ref: "#/components/responses/Error"}
+        "402": {description: The card company declined the deposit; the room was released}
+        "409": {description: Unavailable - the room is not free for these nights}
+        "422": {description: The Idempotency-Key was used for a different booking}
+  /reservations/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: View a reservation (read-your-writes: a guest who just wrote reads the primary)
+      responses:
+        "200": {description: The reservation, content: {application/json: {schema: {$ref: "#/components/schemas/Reservation"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+    delete:
+      summary: Cancel a reservation
+      responses:
+        "204": {description: Cancelled}
+        "404": {$ref: "#/components/responses/Error"}
+  /reservations/{id}/special-request:
+    patch:
+      summary: Edit the special request; the version vector tells newer, older and concurrent edits apart
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text, vector]
+              properties:
+                text: {type: string}
+                vector: {type: object, additionalProperties: {type: integer}, example: {tablet: 1}}
+      responses:
+        "200": {description: Accepted (the edit is newer)}
+        "202": {description: Clash kept for the front desk (the edit was made at the same time as another)}
+        "409": {description: Refused (the edit is out of date)}
+        "404": {$ref: "#/components/responses/Error"}
+  /clashes: {get: {summary: Clashes waiting for the front desk, responses: {"200": {description: List}}}}
+  /intray: {get: {summary: Things only a human can fix (refused refunds), responses: {"200": {description: List}}}}
+  /stats: {get: {summary: Counters (searches, cache hits and misses, database queries), responses: {"200": {description: Counters}}}}
+  /openapi.yaml: {get: {summary: This contract, responses: {"200": {description: YAML}}}}
+components:
+  responses:
+    Error:
+      description: Error
+      content: {application/json: {schema: {type: object, properties: {error: {type: string}}}}}
+  schemas:
+    Room:
+      type: object
+      properties: {id: {type: string, example: R7}, kind: {type: string, example: standard}, pricePerNight: {type: integer, example: 90}}
+    BookingRequest:
+      type: object
+      required: [guestName, guestEmail, room, checkIn, checkOut]
+      properties:
+        guestName: {type: string, example: Maya}
+        guestEmail: {type: string, example: maya@example.com}
+        room: {type: string, example: R7}
+        checkIn: {type: string, format: date, example: "2026-11-12"}
+        checkOut: {type: string, format: date, example: "2026-11-14"}
+    BookingAccepted:
+      type: object
+      properties: {id: {type: string, example: R101}, status: {type: string, example: Confirmed}, depositEur: {type: integer, example: 240}}
+    Reservation:
+      type: object
+      properties:
+        id: {type: string}
+        guestName: {type: string}
+        guestEmail: {type: string}
+        room: {type: string}
+        checkIn: {type: string, format: date}
+        checkOut: {type: string, format: date}
+        status: {type: string, enum: [Pending, Confirmed, Cancelled]}
+        specialRequest: {type: string}
+        specialVector: {type: object, additionalProperties: {type: integer}}

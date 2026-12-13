@@ -1,0 +1,81 @@
+# Hotel booking app, services for P07-P12c. Python app runs on your laptop: python main.py
+services:
+  db:                                  # P07: the hotel database (the primary)
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: hotel
+      POSTGRES_DB: hotel
+      PGDATA: /var/lib/postgresql/data
+    command: postgres -c hba_file=/etc/postgresql/pg_hba.conf -c wal_level=replica -c max_wal_senders=5 -c max_prepared_transactions=20
+    ports: ["5432:5432"]
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./db/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    healthcheck:
+      test: pg_isready -U postgres -d hotel
+      interval: 1s
+      retries: 30
+
+  cache:                               # P08: Redis, the search cache. The cache may forget.
+    image: redis:8
+    ports: ["6379:6379"]
+    healthcheck:
+      test: redis-cli ping
+      interval: 1s
+      retries: 30
+
+  replica:                             # P12: a read-only copy of the hotel database
+    image: postgres:18
+    depends_on:
+      db: {condition: service_healthy}
+    user: postgres
+    environment:
+      PGPASSWORD: replicator
+      PGDATA: /var/lib/postgresql/data
+    entrypoint:
+      - bash
+      - -c
+      - |
+        rm -rf /var/lib/postgresql/data/* 2>/dev/null
+        until pg_basebackup -h db -U replicator -D /var/lib/postgresql/data -R -X stream --checkpoint=fast; do sleep 1; done
+        chmod 700 /var/lib/postgresql/data
+        exec postgres -c max_prepared_transactions=20
+    ports: ["5433:5432"]
+    volumes:
+      - replica-data:/var/lib/postgresql
+
+  payments-db:                         # P12b: the guests' money, its own database
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: hotel
+      POSTGRES_DB: payments
+      PGDATA: /var/lib/postgresql/data
+    command: postgres -c max_prepared_transactions=20
+    ports: ["5434:5432"]
+    volumes:
+      - payments-data:/var/lib/postgresql/data
+      - ./db/payments.sql:/docker-entrypoint-initdb.d/payments.sql:ro
+    healthcheck:
+      test: pg_isready -U postgres -d payments
+      interval: 1s
+      retries: 30
+
+  # P12c: the message broker. A second Redis, kept apart from the cache: the cache may forget, the
+  # broker may not. appendfsync always: a note is on disk before Redis says it has it.
+  broker:
+    image: redis:8
+    command: redis-server --appendonly yes --appendfsync always
+    ports: ["6380:6379"]
+    healthcheck:
+      test: redis-cli ping
+      interval: 1s
+      retries: 30
+    volumes:
+      - broker-data:/data
+
+volumes:
+  db-data:
+  replica-data:
+  payments-data:
+  broker-data:
